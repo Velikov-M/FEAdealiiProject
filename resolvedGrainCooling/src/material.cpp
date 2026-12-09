@@ -42,9 +42,9 @@ namespace StepCooling
     Point<1> tempPoint(curTemperature);
     double C11 = this->C11_0 * this->C11_func->value(tempPoint);
     double C33 = this->C33_0 * this->C33_func->value(tempPoint) * (1 - curOmega);
-    double C44 = this->C44_0 * this->C44_func->value(tempPoint);
+    double C44 = this->C44_0 * this->C44_func->value(tempPoint) * (1 - curOmega);
     double C12 = this->C12_0 * this->C12_func->value(tempPoint);
-    double C13 = this->C13_0 * this->C13_func->value(tempPoint);
+    double C13 = this->C13_0 * this->C13_func->value(tempPoint) * (1 - curOmega);
     double C66 = (C11 - C12) / 2;
 
     FullMatrix<double> kelvin_matrix(6, 6);
@@ -143,29 +143,27 @@ namespace StepCooling
   {
     const double C11 = constants[0];
     const double C12 = constants[1];
-    const double C13 = constants[2];
     const double C33 = constants[3] * (1.0 - omega);
-    const double C44 = constants[4];
+    const double C44 = constants[4] * (1.0 - omega);
     return C11 - C12 > 0.0 && C11 + C12 > 0.0 && C33 > 0.0 && C44 > 0.0 &&
-           C33 * (C11 + C12) - 2.0 * C13 * C13 > 0.0;
+           normalStiffnessDeterminant(constants, omega) > 0.0;
   }
 
-  double criticalDamageForPositiveDefiniteness(const std::array<double, 5> &constants)
+  double normalStiffnessDeterminant(const std::array<double, 5> &constants,
+                                    const double omega)
   {
-    return 1.0 - 2.0 * constants[2] * constants[2] /
-                  (constants[3] * (constants[0] + constants[1]));
+    const double C13 = constants[2] * (1.0 - omega);
+    const double C33 = constants[3] * (1.0 - omega);
+    return C33 * (constants[0] + constants[1]) - 2.0 * C13 * C13;
   }
 
   void checkPositiveDefiniteness(const std::array<double, 5> &constants, const double omega)
   {
     if (!isPositiveDefiniteTransverselyIsotropic(constants, omega))
-      {
-        const double critical = criticalDamageForPositiveDefiniteness(constants);
-        throw std::runtime_error(
-          "damaged transversely isotropic stiffness is not positive definite at damage " +
-          std::to_string(omega) + "; normal-subspace critical damage is " +
-          std::to_string(critical));
-      }
+      throw std::runtime_error(
+        "damaged transversely isotropic stiffness is not positive definite at damage " +
+        std::to_string(omega) + "; normal-subspace determinant is " +
+        std::to_string(normalStiffnessDeterminant(constants, omega)));
   }
 
   template class ElasticityTensor<3>;

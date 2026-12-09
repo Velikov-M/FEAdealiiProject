@@ -25,11 +25,23 @@ namespace StepCooling
       prm.get_double({"MaterialParameters", "DamageParameters"}, "a_kineticParam");
     const double kineticExponent =
       prm.get_double({"MaterialParameters", "DamageParameters"}, "m_kineticParam");
+    const double initialDamage =
+      prm.get_double({"MaterialParameters", "DamageParameters"}, "InitialDamage");
+    const bool damageEvolutionEnabled =
+      prm.get_bool({"MaterialParameters", "DamageParameters"}, "DamageEvolutionEnabled");
     if (temperatureIncrement <= 0.0 || length <= 0.0 || stressThreshold <= 0.0 ||
         kineticPrefactor < 0.0 || kineticExponent <= 0.0)
       throw std::runtime_error(
         "TemperatureIncrement, LengthOfTheBody, StressThreshold, and m_kineticParam must be "
         "positive; a_kineticParam must be nonnegative");
+    if (damageEvolutionEnabled && initialDamage >= 0.999)
+      throw std::runtime_error(
+        "InitialDamage must be below 0.999 when DamageEvolutionEnabled=true. Exact damage 1 "
+        "is supported only as a fixed prescribed state with DamageEvolutionEnabled=false.");
+    if (damageEvolutionEnabled &&
+        prm.get_bool({"MaterialParameters", "DamageParameters"}, "UndamagedBoundaryCellLayer"))
+      throw std::runtime_error(
+        "UndamagedBoundaryCellLayer=true requires DamageEvolutionEnabled=false.");
 
     // Thread cap for WorkStream. 0 keeps deal.II's default (all available cores); an explicit
     // value is mainly for scaling measurements (run the same problem at 1, 2, 4, ... threads).
@@ -60,8 +72,15 @@ namespace StepCooling
               << std::endl;
 
     assembleMacroCoupling = (boundaryConditionType == BoundaryConditionType::periodic);
+    if (prm.get_bool({"OutputParameters"}, "WriteHomogenizedStiffness") &&
+        !assembleMacroCoupling)
+      throw std::runtime_error(
+        "WriteHomogenizedStiffness=true requires periodic boundary conditions.");
 
     std::cout << "Boundary conditions: " << boundaryConditionTypeName(boundaryConditionType)
+              << std::endl;
+    std::cout << "Damage: initial=" << initialDamage << ", evolution="
+              << (damageEvolutionEnabled ? "enabled" : "disabled (fixed prescribed state)")
               << std::endl;
     std::cout << "Threading: "
               << (prm.get_bool({"ParallelizationParameters"}, "UseWorkStream")
@@ -96,6 +115,11 @@ namespace StepCooling
         prm.get({"MeshRefinementParameters"}, "RefinementStrategy") != "adaptive")
       throw std::runtime_error(
         "AdaptiveRefinementInterval > 0 requires RefinementStrategy=adaptive");
+    if (adaptiveInterval > 0 &&
+        !prm.get_bool({"MaterialParameters", "DamageParameters"}, "DamageEvolutionEnabled"))
+      throw std::runtime_error(
+        "Fixed-damage experiments do not support AdaptiveRefinementInterval > 0 because "
+        "quadrature-state transfer applies the evolving-law damage bounds.");
 
     // Derive temperatures from the integer step index and shorten the last increment if needed
     // so every run lands exactly on Tend without accumulating subtraction error.
@@ -164,7 +188,9 @@ namespace StepCooling
     //
     // With frozen damage, each periodic pass is linear in (u_periodic, Ebar). The convergence
     // check assembles at updated damage and leaves the matrix/RHS ready for the next solve.
-    const bool useAitken =
+    const bool damageEvolutionEnabled =
+      prm.get_bool({"MaterialParameters", "DamageParameters"}, "DamageEvolutionEnabled");
+    const bool useAitken = damageEvolutionEnabled &&
       prm.get({"SolverParameters"}, "CouplingAcceleration") == "aitken";
     resetAitkenState();   // the relaxation history is per temperature step, not per run
 
@@ -181,7 +207,8 @@ namespace StepCooling
       DamageSnapshot damageBeforePredict;
       if (useAitken)
         damageBeforePredict = snapshotDamage();
-      predict_damage_tempInc_external_solver(curT, dT);
+      if (damageEvolutionEnabled)
+        predict_damage_tempInc_external_solver(curT, dT);
       if (useAitken)
         applyAitkenRelaxation(damageBeforePredict);
       process_solution(refinementCycle, temperatureStepNumber, dispDamageIterationNumber, curT);

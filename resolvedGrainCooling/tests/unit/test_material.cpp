@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <stdexcept>
 
 using namespace dealii;
@@ -13,7 +14,7 @@ using StepCooling::CteTensor;
 using StepCooling::ElasticityTensor;
 using StepCooling::checkPositiveDefiniteness;
 using StepCooling::checkTransverseIsotropy;
-using StepCooling::criticalDamageForPositiveDefiniteness;
+using StepCooling::normalStiffnessDeterminant;
 using StepCooling::isPositiveDefiniteTransverselyIsotropic;
 
 namespace
@@ -77,23 +78,39 @@ TEST(Material, KelvinTensorPassesPhysicalComponentAndSymmetryChecks)
 {
   MaterialFixture fixture;
   const auto constants = fixture.elasticity.voigtConstants(1800.0);
-  const auto C = fixture.elasticity.getElasticityTensor(0.0, 1800.0);
-  EXPECT_NO_THROW(checkTransverseIsotropy<3>(C, constants[0], constants[1], constants[2],
-                                             constants[3], constants[4]));
-  EXPECT_NEAR(C[1][2][1][2], constants[4], 1e-12 * constants[4]);
+  const double damage = 0.2;
+  const auto C = fixture.elasticity.getElasticityTensor(damage, 1800.0);
+  EXPECT_NO_THROW(checkTransverseIsotropy<3>(C, constants[0], constants[1],
+                                             (1.0 - damage) * constants[2],
+                                             (1.0 - damage) * constants[3],
+                                             (1.0 - damage) * constants[4]));
+  EXPECT_NEAR(C[1][2][1][2], (1.0 - damage) * constants[4], 1e-12 * constants[4]);
   EXPECT_NEAR(C[0][1][0][1], 0.5 * (constants[0] - constants[1]),
               1e-12 * constants[0]);
 }
 
-TEST(Material, PositiveDefinitenessLimitMatchesSymbolicDeterminant)
+TEST(Material, PositiveDefinitenessPersistsUntilCompleteDamage)
 {
   const std::array<double, 5> baseline{{7.593581e11, 8.324534e10, 1.305714e10,
                                         1.261083e10, 4.8e8}};
-  EXPECT_NEAR(criticalDamageForPositiveDefiniteness(baseline),
-              SymbolicOracles::baselineCriticalDamage, 2e-15);
+  EXPECT_NEAR(normalStiffnessDeterminant(baseline, 0.999),
+              SymbolicOracles::baselineNearCompleteNormalDeterminant,
+              2e-15 * std::abs(SymbolicOracles::baselineNearCompleteNormalDeterminant));
   EXPECT_TRUE(isPositiveDefiniteTransverselyIsotropic(baseline, 0.0));
   EXPECT_TRUE(isPositiveDefiniteTransverselyIsotropic(baseline, 0.9));
-  EXPECT_FALSE(isPositiveDefiniteTransverselyIsotropic(baseline, 0.999));
-  EXPECT_NO_THROW(checkPositiveDefiniteness(baseline, 0.9));
-  EXPECT_THROW(checkPositiveDefiniteness(baseline, 0.999), std::runtime_error);
+  EXPECT_TRUE(isPositiveDefiniteTransverselyIsotropic(baseline, 0.999));
+  EXPECT_TRUE(isPositiveDefiniteTransverselyIsotropic(baseline,
+                                                      std::nextafter(1.0, 0.0)));
+  EXPECT_NO_THROW(checkPositiveDefiniteness(baseline, 0.999));
+  EXPECT_FALSE(isPositiveDefiniteTransverselyIsotropic(baseline, 1.0));
+  EXPECT_THROW(checkPositiveDefiniteness(baseline, 1.0), std::runtime_error);
+
+  MaterialFixture fixture;
+  const auto completeDamage = fixture.elasticity.getElasticityTensor(1.0, 1800.0);
+  EXPECT_DOUBLE_EQ(completeDamage[0][0][2][2], 0.0);
+  EXPECT_DOUBLE_EQ(completeDamage[2][2][2][2], 0.0);
+  EXPECT_DOUBLE_EQ(completeDamage[1][2][1][2], 0.0);
+  EXPECT_GT(completeDamage[0][0][0][0] - completeDamage[0][0][1][1], 0.0);
+  EXPECT_GT(completeDamage[0][0][0][0] + completeDamage[0][0][1][1], 0.0);
+  EXPECT_GT(completeDamage[0][1][0][1], 0.0);
 }

@@ -77,7 +77,7 @@ The mesh and `groupFile` copies used by the programs are identical archived asse
 - Constitutive assembly uses Kelvin notation. Shear diagonal entries are `2*C44`, `2*C44`, and `2*C66`, with `C66 = (C11-C12)/2`. Do not replace these with Voigt entries.
 - CTE inputs are **secant** coefficients referenced to the stress-free initial temperature: thermal strain is `alpha_sec(T)*(T-T0)`, not the integral of the instantaneous CTE evaluated implicitly by the solver.
 - Production cooling models use a spatially uniform prescribed temperature. Only the MMS program uses a spatially varying manufactured temperature field.
-- Damage is non-decreasing, cooling-only, capped numerically at `0.999`, and driven only by local tensile `sigma_33` above threshold.
+- Evolving damage is non-decreasing, cooling-only, capped numerically at `0.999`, and driven only by local tensile `sigma_33` above threshold. Resolved-grain fixed-damage experiments may prescribe exact damage 1 only with `DamageEvolutionEnabled=false`; this is not terminal integration.
 
 See [model.md](docs/model.md) for the equations and scope of these assumptions.
 

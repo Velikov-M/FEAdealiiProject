@@ -1,4 +1,6 @@
-# A thermodynamic potential for the current model
+# A thermodynamic potential for the former C33-only stiffness-damage model
+
+> **Historical derivation:** This note describes the constitutive law before `C44` and `C13` degradation was added on 2026-11-25. Its damage driving force omits the corresponding shear and normal-coupling energy release, and its archived dissipation study does not cover the current model. See `../docs/model.md` for the current equations.
 
 Written so that future features can be added *inside* a potential framework rather than bolted on
 and checked afterwards. The claim of this document is that **the model as implemented today is

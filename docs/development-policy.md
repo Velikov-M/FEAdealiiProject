@@ -56,7 +56,7 @@ Sharing code with HOPG is an architectural task, not an incidental consequence o
 - Rotation matrices map global to local coordinates; local basis vectors are rows.
 - Constitutive matrices use Kelvin notation. Shear diagonal entries are `2*C44`, `2*C44`, and `2*C66`.
 - CTE values are secant coefficients referenced to the stress-free initial temperature.
-- Damage is driven by local tensile `sigma_33`, is cooling-only and non-decreasing, and is capped numerically at `0.999`.
+- Evolving damage is driven by local tensile `sigma_33`, is cooling-only and non-decreasing, and is capped numerically at `0.999`. Exact damage 1 is restricted to resolved-grain fixed-state experiments with damage evolution disabled.
 
 Do not weaken these conventions through ambiguous variable names or undocumented tensor conversions.
 

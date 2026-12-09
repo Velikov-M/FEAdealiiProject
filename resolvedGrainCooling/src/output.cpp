@@ -51,6 +51,44 @@ namespace StepCooling
               << std::endl;
   }
 
+  template <int dim>
+  void ElasticProblem<dim>::writeHomogenizedStiffness(const std::string &fileName) const
+  {
+    if (macroscopicHistory.empty())
+      return;
+
+    std::ofstream out(fileName);
+    out << "{\n"
+        << "  \"units\": \"Pa\",\n"
+        << "  \"notation\": \"Kelvin\",\n"
+        << "  \"component_order\": [\"xx\", \"yy\", \"zz\", \"yz\", \"xz\", \"xy\"],\n"
+        << "  \"records\": [\n";
+    out.precision(17);
+    out << std::scientific;
+    for (unsigned int r = 0; r < macroscopicHistory.size(); ++r)
+      {
+        const auto &record = macroscopicHistory[r];
+        out << "    {\"cycle\": " << record.refinementCycle
+            << ", \"step\": " << record.temperatureStep
+            << ", \"temperature_K\": " << record.temperature
+            << ", \"Cbar\": [\n";
+        for (unsigned int i = 0; i < nMacroDofs; ++i)
+          {
+            out << "      [";
+            for (unsigned int j = 0; j < nMacroDofs; ++j)
+              {
+                if (j > 0)
+                  out << ", ";
+                out << record.Cbar[i * nMacroDofs + j];
+              }
+            out << "]" << (i + 1 < nMacroDofs ? "," : "") << "\n";
+          }
+        out << "    ]}" << (r + 1 < macroscopicHistory.size() ? "," : "") << "\n";
+      }
+    out << "  ]\n}\n";
+    std::cout << "Wrote " << fileName << " (full Kelvin Cbar)." << std::endl;
+  }
+
   CellOutputFields::CellOutputFields(unsigned int cellCount,
                                      bool writeFullStress,
                                      bool writeFullStrain)
@@ -410,6 +448,9 @@ namespace StepCooling
     record.cooling = prm.get_double({"ModelParameters"}, "InitialTemperature") - curT;
     record.Ebar = {{macroscopicStrain[0][0], macroscopicStrain[1][1], macroscopicStrain[2][2],
                     macroscopicStrain[1][2], macroscopicStrain[0][2], macroscopicStrain[0][1]}};
+    for (unsigned int i = 0; i < nMacroDofs; ++i)
+      for (unsigned int j = 0; j < nMacroDofs; ++j)
+        record.Cbar[i * nMacroDofs + j] = homogenizedStiffness(i, j);
     for (unsigned int k = 0; k < nMacroDofs; ++k)
       record.CbarDiag[k] = homogenizedStiffness(k, k);
     record.CbarAsymmetry = lastCbarAsymmetry;
@@ -455,6 +496,8 @@ namespace StepCooling
 
     convergence_table.write_text(std::cout);
     writeMacroscopicHistory(outputPath("_macroscopic_history.csv"));
+    if (prm.get_bool({"OutputParameters"}, "WriteHomogenizedStiffness"))
+      writeHomogenizedStiffness(outputPath("_homogenized_stiffness.json"));
     std::cout << "Linear solver totals: solves=" << totalLinearSolveCount
               << ", CG iterations=" << totalCgIterations
               << ", Cbar rebuilds=" << cbarRefreshCount << std::endl;

@@ -18,8 +18,9 @@ namespace StepCooling
 
   /** Temperature-dependent transversely isotropic stiffness in the local crystal frame.
    *
-   * Components are in Pa. Damage scales only C33 by (1 - omega); the returned rank-four tensor
-   * is constructed through Kelvin notation, whose shear diagonal entries are 2*C44 and 2*C66.
+   * Components are in Pa. Damage scales C13, C33, and C44 by (1 - omega); the returned rank-four
+   * tensor is constructed through Kelvin notation, whose shear diagonal entries are 2*C44 and
+   * 2*C66.
    * Call setFromPrm() before evaluating any component.
    */
   template <int dim>
@@ -41,6 +42,16 @@ namespace StepCooling
      */
     SymmetricTensor<4,dim,double> getElasticityTensor(double curOmega, double curTemperature) const;
 
+    /** Return undamaged C13, the coefficient of the normal-coupling damage update.
+     * @param[in] curTemperature Current temperature in K.
+     * @return Undamaged C13 in Pa.
+     */
+    double getC13AtZeroDamage(double curTemperature) const
+    {
+      Point<1> tempPoint(curTemperature);
+      return this->C13_0 * this->C13_func->value(tempPoint);
+    }
+
     /** Return undamaged C33, the coefficient of the rank-one damage update.
      * @param[in] curTemperature Current temperature in K.
      * @return Undamaged C33 in Pa.
@@ -49,6 +60,16 @@ namespace StepCooling
     {
       Point<1> tempPoint(curTemperature);
       return this->C33_0 * this->C33_func->value(tempPoint);
+    }
+
+    /** Return undamaged C44, the coefficient of the c-axis shear damage update.
+     * @param[in] curTemperature Current temperature in K.
+     * @return Undamaged C44 in Pa.
+     */
+    double getC44AtZeroDamage(double curTemperature) const
+    {
+      Point<1> tempPoint(curTemperature);
+      return this->C44_0 * this->C44_func->value(tempPoint);
     }
 
     /** Return undamaged constants ordered as C11, C12, C13, C33, C44.
@@ -131,17 +152,18 @@ namespace StepCooling
 
   /** Test positive definiteness of a damaged transversely isotropic stiffness.
    * @param[in] constants Undamaged constants ordered C11, C12, C13, C33, C44 in Pa.
-   * @param[in] omega Damage, dimensionless; only C33 is scaled by (1-omega).
+   * @param[in] omega Damage, dimensionless; C13, C33, and C44 are scaled by (1-omega).
    * @return True when all normal and shear eigenvalue conditions are strictly positive.
    */
   bool isPositiveDefiniteTransverselyIsotropic(const std::array<double, 5> &constants,
                                                double omega);
 
-  /** Return the damage at which the normal-stiffness determinant reaches zero.
+  /** Return the determinant factor of the coupled axial/transverse normal-stiffness block.
    * @param[in] constants Undamaged constants ordered C11, C12, C13, C33, C44 in Pa.
-   * @return Critical damage, dimensionless. Valid undamaged materials return a value in (0,1).
+   * @param[in] omega Damage, dimensionless.
+   * @return `C33(omega)*(C11+C12) - 2*C13(omega)^2` in Pa squared.
    */
-  double criticalDamageForPositiveDefiniteness(const std::array<double, 5> &constants);
+  double normalStiffnessDeterminant(const std::array<double, 5> &constants, double omega);
 
   /** Require a damaged stiffness to be positive definite.
    * @param[in] constants Undamaged constants ordered C11, C12, C13, C33, C44 in Pa.

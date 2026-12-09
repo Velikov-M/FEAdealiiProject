@@ -14,7 +14,7 @@ The repository has separate PDE and damage-kinetics verification programs plus a
 
 Because the copied verification programs and production programs are separate source copies, a passing copied-source test does not automatically cover later changes in the resolved-grain modules or `hopgCooling/main.cpp`. Production-linked tests have their own explicitly stated limits below.
 
-The latest recorded full gate passed all 19 required targets on 2026-11-24. See the [dated adaptive-refinement summary](studies.md#adaptive-refinement-and-quadrature-state-transfer-2026-11-24) and `verification-runs/20261124T102351.693772Z-28cf1fbfc894-83374/`. This is historical evidence for that recorded source state, not a substitute for rerunning `check` after new changes.
+The latest recorded full gate passed all 19 required targets on 2026-11-26 with a 2 GiB per-process limit, one build job, and two solver threads. See the [dated fixed-damage summary](studies.md#fixed-prescribed-complete-damage-cooling-2026-11-26) and `verification-runs/20261126T140355.726295Z-59b25b141f6a-94943/`. This is historical evidence for that recorded source state, not a substitute for rerunning `check` after new changes.
 
 ## Implemented tests: setup, oracle, and pass criteria
 
@@ -28,20 +28,21 @@ There are three deliberately different kinds of evidence:
 
 ### Production-linked GoogleTest unit tests
 
-`unit-resolved` runs `resolvedGrainCooling/build/resolved_grain_tests`. The executable links the same `resolved_grain` static library as production. The runner requires at least one test and rejects every failure or skipped test; the current suite contains exactly 17 cases.
+`unit-resolved` runs `resolvedGrainCooling/build/resolved_grain_tests`. The executable links the same `resolved_grain` static library as production. The runner requires at least one test and rejects every failure or skipped test; the current suite contains exactly 18 cases.
 
 The independent symbolic constants are generated at build time by `resolvedGrainCooling/tests/symbolic/generate_oracles.py`. SymPy uses rational input values and direct index notation rather than calling the C++ material or damage implementations. The generated header is placed under the build directory and is not a tracked source file.
 
 **Material response and stability (3 cases):**
 
-- `Material.ThermoelasticStressMatchesIndependentSymPyIndexNotation` evaluates all six independent stress components at 1800 K, damage 0.2, and a nonspecial symmetric strain containing all normal and shear components. The reference independently forms the secant thermal strain and transversely isotropic stress, including axial damage coupling. Every component must agree within `2e-13 * max(1, |reference|)`.
-- `Material.KelvinTensorPassesPhysicalComponentAndSymmetryChecks` checks the transverse-isotropy identities and symmetries, `C_2323 = C44`, and `C_1212 = (C11-C12)/2`. This guards the rank-four tensor components used to construct the Kelvin matrix, whose shear diagonal is `2*C44`, `2*C44`, and `C11-C12`.
-- `Material.PositiveDefinitenessLimitMatchesSymbolicDeterminant` compares the computed critical damage with the independent expression `1 - 2*C13^2/(C33*(C11+C12))` to `2e-15`. It also requires the baseline material to be positive definite at damage 0 and 0.9, not positive definite at 0.999, and to throw from the explicit physical-validity check at 0.999.
+- `Material.ThermoelasticStressMatchesIndependentSymPyIndexNotation` evaluates all six independent stress components at 1800 K, damage 0.2, and a nonspecial symmetric strain containing all normal and shear components. The reference independently forms the secant thermal strain and transversely isotropic stress, including axial, normal-coupling, and c-axis shear damage terms. Every component must agree within `2e-13 * max(1, |reference|)`.
+- `Material.KelvinTensorPassesPhysicalComponentAndSymmetryChecks` checks the transverse-isotropy identities and symmetries at damage 0.2, `C_1133 = (1-omega)*C13`, `C_2323 = (1-omega)*C44`, and `C_1212 = (C11-C12)/2`. This guards the rank-four tensor components used to construct the Kelvin matrix, whose shear diagonal is `2*(1-omega)*C44`, `2*(1-omega)*C44`, and `C11-C12`.
+- `Material.PositiveDefinitenessPersistsUntilCompleteDamage` compares the normal-subspace determinant at damage 0.999 with the independent SymPy expression `d*C33*(C11+C12) - 2*(d*C13)^2`, where `d=0.001`, using relative tolerance `2e-15`. It requires positive definiteness at damage 0, 0.9, 0.999, and `nextafter(1,0)`, rejects strict positive definiteness at exactly 1, and checks that the complete-damage axial/coupling/shear entries vanish while the basal eigenvalue conditions remain positive.
 
-**Standalone backward-Euler damage law (5 cases):**
+**Standalone backward-Euler damage law (6 cases):**
 
 - `DamageLaw.CoupledStressCounterexampleFindsSmallerRoot` uses a stress that changes with damage, `sigma(omega) = 1.3 - 0.2*omega` in nondimensional units. SymPy converts the coupled residual to a polynomial and finds two admissible roots. The solver must return the smaller root to `2e-12`, return a value below the second root, and satisfy the original nonlinear residual to `1e-11`. This specifically covers the case missed by the old frozen-stress partition.
 - `DamageLaw.ConstantStressLinearExponentMatchesSymbolicRoot` uses old damage 0.1, constant stress 3, threshold 2, prefactor 0.2, exponent `m=1`, and unit time step. The result must match the smaller independent symbolic root to `2e-12`.
+- `DamageLaw.SuccessiveNearCapUpdatesMatchSymbolicRoots` starts at damage 0.998 with constant stress 3, threshold 2, `m=1`, and unit cooling increment. Independently constructed prefactors `1.98e-6` and `1.05e-7` give successive smaller roots 0.9989 and 0.99895. Both roots and residuals must agree to `2e-12` and `1e-12`, respectively; damage must increase and remain below 0.999. This tests accurate continuation near the existing cap, not terminal evolution to or persistence at damage 1.
 - `DamageLaw.SubcriticalAndCompressiveStressDoNotEvolveDamage` requires exactly unchanged damage for stress equal to the threshold and for compressive stress.
 - `DamageLaw.ZeroPrefactorIsAnExactNoEvolutionCase` requires exactly unchanged damage when the kinetic prefactor is zero, even above threshold.
 - `DamageLaw.RejectsInvalidParametersAndUnbracketedSteps` requires exceptions for a zero time step, a zero kinetic exponent, and a very large step/prefactor for which no admissible root is bracketed. A failed root solve must not silently return a damage value.
@@ -217,6 +218,7 @@ A zero exit code alone is not a successful scientific baseline.
 
 The following should remain visible as limitations rather than implied coverage:
 
+- no terminal damage-1 integration algorithm; the standalone and evolving production damage laws remain capped at 0.999. Fixed prescribed damage 1 is supported for experiments, but its dated runs are not kinetic verification, do not establish global matrix nonsingularity, and are not part of the automated analytical oracle suite;
 - no shared-library tests linked directly against both production forks;
 - the copied-source `mmsSandbox` remains temperature-independent; the new production MMS covers the shared cell kernel and constitutive functions, not a spatially varying production cooling driver;
 - no general nonuniform-damage analytical solution;

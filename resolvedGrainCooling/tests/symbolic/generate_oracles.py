@@ -40,6 +40,24 @@ def main():
     if len(constant_roots) != 2:
         raise RuntimeError(f"expected two admissible m=1 roots, got {constant_roots}")
 
+    near_cap_old = sp.Rational(499, 500)
+    near_cap_first_target = sp.Rational(9989, 10000)
+    near_cap_second_target = sp.Rational(19979, 20000)
+    near_cap_first_k = ((near_cap_first_target - near_cap_old)
+                        * (1 - near_cap_first_target) / acting_ratio)
+    near_cap_first_residual = (omega - near_cap_old
+                               - near_cap_first_k * acting_ratio / (1 - omega))
+    near_cap_first_roots = roots_for_damage(sp.numer(sp.together(near_cap_first_residual)))
+    if len(near_cap_first_roots) != 1:
+        raise RuntimeError(f"expected one near-cap root below 0.999, got {near_cap_first_roots}")
+    near_cap_second_k = ((near_cap_second_target - near_cap_first_target)
+                         * (1 - near_cap_second_target) / acting_ratio)
+    near_cap_second_residual = (omega - near_cap_first_target
+                                - near_cap_second_k * acting_ratio / (1 - omega))
+    near_cap_second_roots = roots_for_damage(sp.numer(sp.together(near_cap_second_residual)))
+    if len(near_cap_second_roots) != 1:
+        raise RuntimeError(f"expected one successive near-cap root below 0.999, got {near_cap_second_roots}")
+
     temperature = 1800
     temperature_change = temperature - 2000
     C11 = sp.Rational("760e9") * (1 + sp.Rational(1, 10000) * temperature_change)
@@ -62,11 +80,14 @@ def main():
     elastic_strain[2, 2] -= (1 - damage) * alpha33 * temperature_change
     C66 = (C11 - C12) / 2
     stress = sp.zeros(3)
-    stress[0, 0] = C11 * elastic_strain[0, 0] + C12 * elastic_strain[1, 1] + C13 * elastic_strain[2, 2]
-    stress[1, 1] = C12 * elastic_strain[0, 0] + C11 * elastic_strain[1, 1] + C13 * elastic_strain[2, 2]
-    stress[2, 2] = C13 * (elastic_strain[0, 0] + elastic_strain[1, 1]) + (1 - damage) * C33 * elastic_strain[2, 2]
-    stress[1, 2] = stress[2, 1] = 2 * C44 * elastic_strain[1, 2]
-    stress[0, 2] = stress[2, 0] = 2 * C44 * elastic_strain[0, 2]
+    stress[0, 0] = (C11 * elastic_strain[0, 0] + C12 * elastic_strain[1, 1]
+                    + (1 - damage) * C13 * elastic_strain[2, 2])
+    stress[1, 1] = (C12 * elastic_strain[0, 0] + C11 * elastic_strain[1, 1]
+                    + (1 - damage) * C13 * elastic_strain[2, 2])
+    stress[2, 2] = ((1 - damage) * C13 * (elastic_strain[0, 0] + elastic_strain[1, 1])
+                    + (1 - damage) * C33 * elastic_strain[2, 2])
+    stress[1, 2] = stress[2, 1] = 2 * (1 - damage) * C44 * elastic_strain[1, 2]
+    stress[0, 2] = stress[2, 0] = 2 * (1 - damage) * C44 * elastic_strain[0, 2]
     stress[0, 1] = stress[1, 0] = 2 * C66 * elastic_strain[0, 1]
     stress_order = [stress[0, 0], stress[1, 1], stress[2, 2], stress[1, 2], stress[0, 2], stress[0, 1]]
 
@@ -77,7 +98,12 @@ def main():
         sp.Rational("1.261083e10"),
         sp.Rational("4.8e8"),
     ]
-    critical_damage = 1 - 2 * baseline[2] ** 2 / (baseline[3] * (baseline[0] + baseline[1]))
+    baseline_near_complete_damage = sp.Rational(999, 1000)
+    baseline_remaining = 1 - baseline_near_complete_damage
+    baseline_normal_determinant = (
+        baseline_remaining * baseline[3] * (baseline[0] + baseline[1])
+        - 2 * (baseline_remaining * baseline[2]) ** 2
+    )
 
     x, y, z = sp.symbols("x y z", real=True)
     mms_temperature = 1900 + 20 * x + 10 * y + 5 * z
@@ -145,7 +171,9 @@ def main():
         f"  inline constexpr double coupledStressRoot = {cpp(sp.re(coupled_roots[0]))};",
         f"  inline constexpr double coupledStressSecondRoot = {cpp(sp.re(coupled_roots[1]))};",
         f"  inline constexpr double constantStressM1Root = {cpp(sp.re(constant_roots[0]))};",
-        f"  inline constexpr double baselineCriticalDamage = {cpp(critical_damage)};",
+        f"  inline constexpr double nearCapFirstRoot = {cpp(sp.re(near_cap_first_roots[0]))};",
+        f"  inline constexpr double nearCapSecondRoot = {cpp(sp.re(near_cap_second_roots[0]))};",
+        f"  inline constexpr double baselineNearCompleteNormalDeterminant = {cpp(baseline_normal_determinant)};",
         "  inline constexpr double stress[6] = {",
         *[f"    {cpp(value)}," for value in stress_order],
         "  };",

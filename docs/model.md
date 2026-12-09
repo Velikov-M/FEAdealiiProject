@@ -28,15 +28,19 @@ In the local crystal frame, axis 3 is the c-axis. Undamaged transverse isotropy 
 C_{66}=(C_{11}-C_{12})/2.
 \]
 
-Damage changes only two entries:
+Damage changes the axial stiffness, axial-transverse coupling, two c-axis shear moduli, and axial CTE:
 
 \[
+C_{13}(\omega,T)=(1-\omega)C_{13}^{0}(T),
+\qquad
 C_{33}(\omega,T)=(1-\omega)C_{33}^{0}(T),
+\qquad
+C_{44}(\omega,T)=(1-\omega)C_{44}^{0}(T),
 \qquad
 \alpha_{33}^{\mathrm{sec}}(\omega,T)=(1-\omega)\alpha_{33}^{0,\mathrm{sec}}(T).
 \]
 
-All other elastic constants and the basal CTE \(\alpha_{11}=\alpha_{22}\) are not directly degraded. This is an idealized oriented Mrozowski-crack representation, not a resolved crack model.
+The other elastic constants \(C_{11}\), \(C_{12}\), and \(C_{66}\), and the basal CTE \(\alpha_{11}=\alpha_{22}\) are not directly degraded. This is an idealized oriented Mrozowski-crack representation, not a resolved crack model.
 
 The implementation converts the local Voigt constants to a Kelvin matrix before constructing the fourth-order tensor. The shear diagonal is \(2C_{44},2C_{44},2C_{66}\). `checkTransverseIsotropy()` checks both component consistency and rotational invariance about the c-axis.
 
@@ -78,17 +82,23 @@ Consequences of the implemented law:
 - stiffness loss is bilateral: there is no crack-closure or tension/compression distinction;
 - the production model rejects heating rather than treating it as a sign reversal;
 - approaching `omega = 1` makes the kinetic term singular and the root bracket narrow; the warning threshold is not a validity proof;
-- with only `C33` degraded, positive definiteness additionally requires `(1-omega)*C33^0*(C11+C12) > 2*C13^2` and positive basal/shear eigenvalue conditions. The implementation rejects states outside this range instead of applying CG to an indefinite matrix.
+- let `d = 1-omega`. With `C13`, `C33`, and `C44` all scaled by `d`, the coupled normal-subspace determinant factor is `d*(C33^0*(C11+C12) - 2*d*(C13^0)^2)`. For an undamaged positive-definite material this remains strictly positive for every `0 < d <= 1`; the other basal and shear eigenvalue conditions are also positive. At `omega=1`, the damaged modes are zero while the basal modes remain positive, so the local tensor is positive semidefinite. `checkPositiveDefiniteness()` deliberately rejects that singular endpoint, and the evolving production law still caps damage at 0.999.
 
-The elastic constitutive structure admits the potential discussed in `resolvedGrainCooling/thermodynamic_potential.md`, but the stress-driven kinetic law is an additional non-potential-derived assumption. That report is not a general proof of thermodynamic consistency for every input or state.
+For prescribed-state experiments, `InitialDamage` initializes both current and old damage at every quadrature point. `DamageEvolutionEnabled=false` skips kinetic updates and Aitken relaxation, holding that state fixed; exact `InitialDamage=1` is accepted only in this mode. `UndamagedBoundaryCellLayer=true` instead assigns zero damage to cells touching the geometric boundary and `InitialDamage` elsewhere. These options do not implement terminal integration, regularize the local semidefinite tensor, or guarantee that the global constrained matrix is nonsingular. Existing mesh transfer still clamps damage to 0.999, so fixed-damage experiments reject `AdaptiveRefinementInterval > 0` rather than silently changing the prescribed state.
+
+When every point has fixed damage 1, the damaged CTE becomes isotropic, `alpha11*I`, in every grain. Consequently `Ebar=alpha11*(T-T0)*I` with zero periodic fluctuation is an exact zero-stress free-cooling solution even though the local stiffness tensors remain orientation dependent. This analytical solution explains the uniform-stress result in the dated fixed-damage study; it does not establish uniqueness or general solvability.
+
+The singular denominator is a phenomenological Kachanov–Rabotnov-like effective-stress choice, not a consequence of the anisotropic elastic degradation or a law established for cooling-induced basal cracks in graphite. Classical Kachanov–Rabotnov models were developed for accelerating tertiary creep and require material-specific calibration. The present thresholded cooling law has no coupled creep-strain equation, and its parameters are not yet identifiable from experimental data. Retaining the singularity or replacing it with a nonsingular bounded law therefore remains an open scientific decision; the current implementation is unchanged.
+
+The former `C33`/`alpha33`-only elastic constitutive structure was discussed in `resolvedGrainCooling/thermodynamic_potential.md`. That dated derivation does not include the energy-release terms from the newly degraded `C13` and `C44`; it is not a current description of the complete damage driving force or a general proof of thermodynamic consistency for every input or state.
 
 ## Coupling and time advancement
 
 The displacement and damage problems are solved in a staggered fixed-point iteration at each temperature step. Convergence uses displacement increment, damage increment, and equilibrium-residual criteria. Optional Aitken/Irons–Tuck relaxation accelerates damage iterates and is clamped to admissible values.
 
-The resolved-grain tracked baseline enables damage. HOPG adds `DamageParameters/DamageEnabled`; its tracked baseline sets it to `false`, making damage identically zero and requiring one mechanical pass per temperature step.
+The resolved-grain tracked baseline enables damage evolution with zero initial damage. HOPG adds `DamageParameters/DamageEnabled`; its tracked baseline sets it to `false`, making damage identically zero and requiring one mechanical pass per temperature step.
 
-Refinement cycles are independent runs: each cycle restarts the complete temperature history and resets damage. Optional in-history adaptation is separate and transfers damage as described below. `InitialGlobalRefinements` is applied before a run; this is distinct from both `NumberOfRefinementCycles` and `AdaptiveRefinementInterval`.
+Refinement cycles are independent runs: each cycle restarts the complete temperature history and resets damage to its configured initial state. Optional in-history adaptation is separate and transfers damage as described below. `InitialGlobalRefinements` is applied before a run; this is distinct from both `NumberOfRefinementCycles` and `AdaptiveRefinementInterval`.
 
 ## Geometry, grains, and orientations
 

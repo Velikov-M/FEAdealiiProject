@@ -56,12 +56,17 @@ namespace StepCooling
         const unsigned int grain = cell->material_id() - 1;
         const SymmetricTensor<4, dim> &C0 = grainStiffnessZeroDamage[grain];
         const SymmetricTensor<4, dim> &nnnn = grainDamageDirection[grain];
+        const SymmetricTensor<4, dim> &normalCouplingDamage =
+          grainNormalCouplingDamageDirection[grain];
+        const SymmetricTensor<4, dim> &shearDamage = grainShearDamageDirection[grain];
         const SymmetricTensor<2, dim> &a0 = grainCteZeroDamage[grain];
         const SymmetricTensor<2, dim> &nn = grainCaxisOuter[grain];
         for (const unsigned int q : fe_values.quadrature_point_indices())
           {
             const double w = cell_damage[q]->damage;
-            globalElasticTensor_q[q] = C0 - (w * grainCacheC33) * nnnn;
+            globalElasticTensor_q[q] =
+              C0 - (w * grainCacheC33) * nnnn - (w * grainCacheC44) * shearDamage -
+              (w * grainCacheC13) * normalCouplingDamage;
             globalCte_q[q] = a0 - (w * grainCacheAlpha33) * nn;
           }
 
@@ -103,12 +108,17 @@ namespace StepCooling
       const unsigned int grain = cell->material_id() - 1;
       const SymmetricTensor<4, dim> &C0 = grainStiffnessZeroDamage[grain];
       const SymmetricTensor<4, dim> &nnnn = grainDamageDirection[grain];
+      const SymmetricTensor<4, dim> &normalCouplingDamage =
+        grainNormalCouplingDamageDirection[grain];
+      const SymmetricTensor<4, dim> &shearDamage = grainShearDamageDirection[grain];
       const SymmetricTensor<2, dim> &a0 = grainCteZeroDamage[grain];
       const SymmetricTensor<2, dim> &nn = grainCaxisOuter[grain];
       for (const unsigned int q : fe_values.quadrature_point_indices())
         {
           const double w = cell_damage[q]->damage;
-          scratch.globalElasticTensor_q[q] = C0 - (w * grainCacheC33) * nnnn;
+          scratch.globalElasticTensor_q[q] =
+            C0 - (w * grainCacheC33) * nnnn - (w * grainCacheC44) * shearDamage -
+            (w * grainCacheC13) * normalCouplingDamage;
           scratch.globalCte_q[q] = a0 - (w * grainCacheAlpha33) * nn;
         }
 

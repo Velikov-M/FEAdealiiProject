@@ -109,9 +109,21 @@ namespace StepCooling
                                           triangulation.end(),
                                           n_q_points);
 
+    const double initialDamage =
+      prm.get_double({"MaterialParameters", "DamageParameters"}, "InitialDamage");
+    const bool undamagedBoundaryCellLayer =
+      prm.get_bool({"MaterialParameters", "DamageParameters"}, "UndamagedBoundaryCellLayer");
     for (auto &cell : dof_handler.active_cell_iterators())
     {
       damageInQuadraturePoints.initialize(cell, quadrature_formula.size());
+      const double cellInitialDamage =
+        undamagedBoundaryCellLayer && cell->at_boundary() ? 0.0 : initialDamage;
+      auto cellDamage = damageInQuadraturePoints.get_data(cell);
+      for (unsigned int q = 0; q < n_q_points; ++q)
+        {
+          cellDamage[q]->damage = cellInitialDamage;
+          cellDamage[q]->old_damage = cellInitialDamage;
+        }
     }
 
     dof_handler.distribute_dofs(fe);
@@ -185,6 +197,8 @@ namespace StepCooling
     const unsigned int nGrains = rotmatOrientationCell.size();
     grainStiffnessZeroDamage.resize(nGrains);
     grainDamageDirection.resize(nGrains);
+    grainNormalCouplingDamageDirection.resize(nGrains);
+    grainShearDamageDirection.resize(nGrains);
     grainCteZeroDamage.resize(nGrains);
     grainCaxisOuter.resize(nGrains);
 
@@ -192,12 +206,30 @@ namespace StepCooling
       elasticityTensor.getElasticityTensor(0.0, curTemperature);
     const SymmetricTensor<2, dim> localCteZeroDamage =
       cteTensor.getcteTensor(0.0, curTemperature);
+    FullMatrix<double> normalCouplingKelvin(6, 6);
+    normalCouplingKelvin[0][2] = 1.0;
+    normalCouplingKelvin[2][0] = 1.0;
+    normalCouplingKelvin[1][2] = 1.0;
+    normalCouplingKelvin[2][1] = 1.0;
+    SymmetricTensor<4, dim> localNormalCouplingDamageDirection;
+    Physics::Notation::Kelvin::to_tensor(normalCouplingKelvin,
+                                         localNormalCouplingDamageDirection);
+    FullMatrix<double> shearKelvin(6, 6);
+    shearKelvin[3][3] = 2.0;
+    shearKelvin[4][4] = 2.0;
+    SymmetricTensor<4, dim> localShearDamageDirection;
+    Physics::Notation::Kelvin::to_tensor(shearKelvin, localShearDamageDirection);
 
     for (unsigned int g = 0; g < nGrains; ++g)
     {
       const Tensor<2, dim> rotLocalToGlobal = transpose(rotmatOrientationCell[g]);
       grainStiffnessZeroDamage[g] =
         Physics::Transformations::basis_transformation(localZeroDamage, rotLocalToGlobal);
+      grainNormalCouplingDamageDirection[g] =
+        Physics::Transformations::basis_transformation(localNormalCouplingDamageDirection,
+                                                       rotLocalToGlobal);
+      grainShearDamageDirection[g] =
+        Physics::Transformations::basis_transformation(localShearDamageDirection, rotLocalToGlobal);
 
       // n = the grain's c-axis in global coordinates = row 2 of the global->local rotation.
       SymmetricTensor<2, dim> nn;
@@ -211,7 +243,9 @@ namespace StepCooling
     }
 
     grainCacheTemperature = curTemperature;
+    grainCacheC13 = elasticityTensor.getC13AtZeroDamage(curTemperature);
     grainCacheC33 = elasticityTensor.getC33AtZeroDamage(curTemperature);
+    grainCacheC44 = elasticityTensor.getC44AtZeroDamage(curTemperature);
     grainCacheAlpha33 = cteTensor.getAlpha33AtZeroDamage(curTemperature);
   }
 

@@ -183,7 +183,9 @@ namespace StepCooling
 
     /** Distribute DoFs and initialize damage, constraints, sparsity, matrices, and vectors.
      *
-     * This resets quadrature-point damage to zero; damage is not transferred between cycles.
+     * Current and old quadrature-point damage are reset to InitialDamage, except for an optional
+     * undamaged outer cell layer in fixed-damage experiments. Damage is not transferred between
+     * independent refinement cycles.
      */
     void setup_system();
 
@@ -335,18 +337,22 @@ namespace StepCooling
 
     /** Undamaged global material tensors, cached per grain at the current temperature.
      *
-     * For global c-axis n, damage is applied at each quadrature point by exact rank-one
-     * updates along n. Entries are indexed by material_id - 1, so refinement reuses the same
-     * grain caches and only the scalar damage factor varies within a cell.
+     * For global c-axis n, damage is applied at each quadrature point by exact axial, normal-
+     * coupling, and c-axis shear updates. Entries are indexed by material_id - 1, so refinement
+     * reuses the same grain caches and only the scalar damage factor varies within a cell.
      */
     std::vector<SymmetricTensor<4, dim>> grainStiffnessZeroDamage;
     std::vector<SymmetricTensor<4, dim>> grainDamageDirection;
+    std::vector<SymmetricTensor<4, dim>> grainNormalCouplingDamageDirection;
+    std::vector<SymmetricTensor<4, dim>> grainShearDamageDirection;
     // The CTE cache uses the analogous rank-two direction n (x) n.
     std::vector<SymmetricTensor<2, dim>> grainCteZeroDamage;
     std::vector<SymmetricTensor<2, dim>> grainCaxisOuter;        // n (x) n
     double grainCacheAlpha33 = 0.0;
     double grainCacheTemperature = std::numeric_limits<double>::quiet_NaN();
     double grainCacheC33 = 0.0;
+    double grainCacheC13 = 0.0;
+    double grainCacheC44 = 0.0;
     /** Rebuild per-grain global stiffness/CTE caches if temperature or grain count changed.
      * @param[in] curTemperature Current uniform temperature in K.
      */
@@ -567,6 +573,7 @@ namespace StepCooling
       double temperature, cooling;
       std::array<double, 6> Ebar;        // 11 22 33 23 13 12, TENSOR components (not Kelvin)
       std::array<double, 6> CbarDiag;    // Kelvin diagonal, Pa
+      std::array<double, 36> Cbar;       // Row-major 6x6 Kelvin matrix, Pa
       double meanDamage, maxDamage, meanStressNorm, CbarAsymmetry;
       unsigned int cgIterations;
     };
@@ -575,6 +582,13 @@ namespace StepCooling
      * @param[in] fileName Destination CSV path.
      */
     void writeMacroscopicHistory(const std::string &fileName) const;
+
+    /** Write every converged homogenized stiffness matrix as JSON.
+     * @param[in] fileName Destination JSON path.
+     *
+     * The row-major 6x6 matrices use Kelvin component order xx, yy, zz, yz, xz, xy and Pa.
+     */
+    void writeHomogenizedStiffness(const std::string &fileName) const;
 
     /** Construct a prefixed output path and create its directory when needed.
      * @param[in] suffix Filename suffix appended to OutputFileNamePrefix.

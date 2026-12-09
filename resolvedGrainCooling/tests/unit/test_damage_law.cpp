@@ -29,6 +29,24 @@ TEST(DamageLaw, ConstantStressLinearExponentMatchesSymbolicRoot)
   EXPECT_NEAR(root, SymbolicOracles::constantStressM1Root, 2e-12);
 }
 
+TEST(DamageLaw, SuccessiveNearCapUpdatesMatchSymbolicRoots)
+{
+  const auto stress = [](double) { return 3.0; };
+  const DamageLawParameters first_law{2.0, 1.98e-6, 1.0, 0.999};
+  const double first = solveBackwardEulerDamage(stress, 0.998, 1.0, first_law, 1e-12);
+  EXPECT_NEAR(first, SymbolicOracles::nearCapFirstRoot, 2e-12);
+  EXPECT_NEAR(damageKineticResidual(stress(first), first, 0.998, 1.0, first_law),
+              0.0, 1e-12);
+
+  const DamageLawParameters second_law{2.0, 1.05e-7, 1.0, 0.999};
+  const double second = solveBackwardEulerDamage(stress, first, 1.0, second_law, 1e-12);
+  EXPECT_NEAR(second, SymbolicOracles::nearCapSecondRoot, 2e-12);
+  EXPECT_GT(second, first);
+  EXPECT_LT(second, second_law.maximumDamage);
+  EXPECT_NEAR(damageKineticResidual(stress(second), second, first, 1.0, second_law),
+              0.0, 1e-12);
+}
+
 TEST(DamageLaw, SubcriticalAndCompressiveStressDoNotEvolveDamage)
 {
   const DamageLawParameters law{10.0, 4.0, 2.0, 0.999};

@@ -63,7 +63,7 @@ HTML is generated under `build/doxygen/html/`; Graphviz diagrams are disabled so
 
 ### Production-linked unit and MMS tests
 
-With the default `BUILD_TESTING=ON`, the build creates `resolved_grain_tests` and `resolved_grain_mms`. GoogleTest cases cover constitutive response, rotations, damage roots, stability, and zero-safe convergence measures. `tests/symbolic/generate_oracles.py` generates the independent SymPy references, including analytic MMS displacement gradients and body forces with temperature-dependent stiffness and secant CTE. No generated header is tracked. The exact 17 test cases, manufactured fields, adaptive/global MMS comparison, analytical production cases, numerical tolerances, and coverage limits are documented in [verification.md](verification.md#implemented-tests-setup-oracle-and-pass-criteria).
+With the default `BUILD_TESTING=ON`, the build creates `resolved_grain_tests` and `resolved_grain_mms`. GoogleTest cases cover constitutive response, rotations, damage roots, stability, and zero-safe convergence measures. `tests/symbolic/generate_oracles.py` generates the independent SymPy references, including analytic MMS displacement gradients and body forces with temperature-dependent stiffness and secant CTE. No generated header is tracked. The exact 18 test cases, manufactured fields, adaptive/global MMS comparison, analytical production cases, numerical tolerances, and coverage limits are documented in [verification.md](verification.md#implemented-tests-setup-oracle-and-pass-criteria).
 
 For a local development loop:
 
@@ -99,7 +99,7 @@ The complete approved bootstrap gate can also be selected in one invocation:
 
 `build` selects independent Release builds of `mmsSandbox`, `uniaxialDamageTest`, `resolvedGrainCooling`, and `hopgCooling`. The individual `build-mms`, `build-uniaxial`, `build-resolved`, and `build-hopg` targets are also available. Tests require an existing executable and report `SKIPPED` if its build was not selected or completed.
 
-`check` is the unified required gate: environment, all four builds, 17 production-linked GoogleTest cases, production-source temperature-dependent MMS with global and adaptive sequences, the reduced copied-source MMS/uniaxial suites, active resolved-grain damage, in-history active-damage adaptation, HOPG smoke, and seven analytical resolved-grain cases. It returns zero only if all required targets pass and protected files remain unchanged. Build errors, test failures, timeouts, and prerequisite skips make the result fail. `summary.json` contains target-level and numerical results; `junit.xml` contains individual GoogleTest cases and target-level integration results. With `--reference-run`, existing resolved-grain A/B targets are also compared; newly introduced analytical targets absent from that reference report A/B as unavailable without failing their independent oracle.
+`check` is the unified required gate: environment, all four builds, 18 production-linked GoogleTest cases, production-source temperature-dependent MMS with global and adaptive sequences, the reduced copied-source MMS/uniaxial suites, active resolved-grain damage, in-history active-damage adaptation, HOPG smoke, and seven analytical resolved-grain cases. It returns zero only if all required targets pass and protected files remain unchanged. Build errors, test failures, timeouts, and prerequisite skips make the result fail. `summary.json` contains target-level and numerical results; `junit.xml` contains individual GoogleTest cases and target-level integration results. With `--reference-run`, existing resolved-grain A/B targets are also compared; newly introduced analytical targets absent from that reference report A/B as unavailable without failing their independent oracle.
 
 The reduced targets have deliberately limited scope:
 
@@ -189,6 +189,10 @@ The resolved-grain driver supports BC/resolution and seed sweeps. The HOPG drive
 
 `LengthOfTheBody` does not rescale the mesh reader's coordinates. For absolute-size studies, supply an identical-topology mesh scaled to `[0,L]^3` and keep its exact path/hash with the run. The passed four-decade similarity study and its cell-field comparisons are indexed in [studies.md](studies.md#characteristic-length-similarity-2026-11-23).
 
+Resolved-grain fixed-damage experiments use `MaterialParameters/DamageParameters/InitialDamage` plus `DamageEvolutionEnabled=false`. Both current and old damage are initialized to the prescribed value and no kinetic update or Aitken relaxation occurs. Exact damage 1 is rejected when evolution is enabled. `UndamagedBoundaryCellLayer=true` assigns zero damage to boundary-touching cells and `InitialDamage` to the interior; it is available only with evolution disabled. These options leave the tracked defaults unchanged. They do not implement terminal integration or guarantee a nonsingular global matrix. Fixed-damage runs reject `AdaptiveRefinementInterval > 0`, because the existing in-history transfer applies the evolving-law bounds and would clamp to 0.999. See the [dated fixed-damage study](studies.md#fixed-prescribed-complete-damage-cooling-2026-11-26).
+
+On memory-constrained hosts, run experiments sequentially with explicit address-space and wall-time limits. For example, `ulimit -v 2097152` applies a 2 GiB address-space cap in Bash, and `timeout --signal=TERM --kill-after=30s 180 ...` bounds a trial run. The deterministic gate accepts corresponding controls, for example `./scripts/verify.sh check --memory-gib 2 --jobs 1 --threads 2`. On this host, `mold` needed a separate 4 GiB build-only cap to link the resolved-grain MMS executable; after `ulimit -v 4194304; cmake --build resolvedGrainCooling/build --parallel 1`, the up-to-date build and all runtime tests could use the 2 GiB gate. Direct factorization can require several GiB at 8,000 cells; do not raise the runtime cap merely to force a large direct solve when a resource-limited iterative run is the intended experiment.
+
 `hopgCooling/configure_input.py` **does rewrite** `hopgCooling/input.json`; it is a baseline generator, not a per-run driver. It selects the 2500 K-referenced CTE file and checks its reference and temperature validity. Review the Git diff after running it.
 
 The full tracked HOPG case is not a smoke test. For a small trial, use a separate configuration with `InitialGlobalRefinements = 0`, a shortened cooling interval, a unique output directory/prefix, and an external timeout. For example, from `hopgCooling/` after building:
@@ -229,6 +233,7 @@ Production runs can write:
 
 - `.vtu` field snapshots and a `.pvd` time series;
 - `<prefix>_macroscopic_history.csv` with temperature/cooling, macroscopic strain, effective CTE, homogenized-stiffness diagonal, damage, and stress summaries;
+- with `WriteHomogenizedStiffness=true` and periodic boundaries, `<prefix>_homogenized_stiffness.json` containing the full row-major 6x6 Kelvin matrix in Pa at every converged step, ordered `xx, yy, zz, yz, xz, xy`;
 - HOPG `<prefix>_stress_statistics.csv` with volume-weighted invariant stress statistics;
 - console logs containing convergence, solver, warning, and timing information;
 - `tmp_sol.json`, a ParameterHandler dump, in the process working directory.

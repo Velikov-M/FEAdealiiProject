@@ -136,6 +136,28 @@ namespace StepCooling
       prm.leave_subsection();
       prm.enter_subsection("DamageParameters");
       {
+        prm.declare_entry("InitialDamage",
+                          "0",
+                          Patterns::Double(0, 1),
+                          "Initial damage at every quadrature point. With damage evolution "
+                          "disabled, this value remains fixed throughout the cooling history. "
+                          "Exact damage 1 is available only for fixed-damage experiments; the "
+                          "evolving kinetic law retains its 0.999 cap.");
+
+        prm.declare_entry("DamageEvolutionEnabled",
+                          "true",
+                          Patterns::Bool(),
+                          "Integrate the backward-Euler damage law during cooling. If false, "
+                          "hold InitialDamage fixed and skip kinetic updates and Aitken damage "
+                          "relaxation.");
+
+        prm.declare_entry("UndamagedBoundaryCellLayer",
+                          "false",
+                          Patterns::Bool(),
+                          "For fixed-damage experiments, set damage to zero on cells touching "
+                          "the geometric boundary and use InitialDamage in all other cells. "
+                          "Requires DamageEvolutionEnabled=false.");
+
         prm.declare_entry("StressThreshold",
                           "200e6",
                           Patterns::Double(0),
@@ -359,6 +381,13 @@ namespace StepCooling
                         "solution",
                         Patterns::Anything(),
                         "Prefix for output file names");
+
+      prm.declare_entry("WriteHomogenizedStiffness",
+                        "false",
+                        Patterns::Bool(),
+                        "Write the complete 6x6 periodic homogenized stiffness matrix in Kelvin "
+                        "notation to a JSON file at every converged temperature step. Requires "
+                        "periodic boundary conditions.");
 
       prm.declare_entry("WriteFullStrainTensor",
                         "false",
